@@ -20,6 +20,7 @@ class FindReplaceDialog(tk.Toplevel):
         on_replace_all: Callable[[str, str, bool, bool], int],
         on_count_matches: Optional[Callable[[str, bool, bool], int]] = None,
         show_replace: bool = True,
+        on_query_changed: Optional[Callable[[str, bool, bool], int]] = None,
     ) -> None:
         super().__init__(master)
         self.title("Bul ve Değiştir" if show_replace else "Bul")
@@ -31,6 +32,8 @@ class FindReplaceDialog(tk.Toplevel):
         self._on_replace_one = on_replace_one
         self._on_replace_all = on_replace_all
         self._on_count_matches = on_count_matches
+        # Yazı yazılırken / seçenekler değişirken çağrılır; toplam eşleşme sayısını döndürür.
+        self._on_query_changed = on_query_changed
 
         self.find_var = tk.StringVar()
         self.replace_var = tk.StringVar()
@@ -40,6 +43,11 @@ class FindReplaceDialog(tk.Toplevel):
 
         self._build_ui(show_replace)
         self.find_entry.focus_set()
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+        self.find_var.trace_add("write", self._handle_query_changed)
+        self.case_var.trace_add("write", self._handle_query_changed)
+        self.whole_word_var.trace_add("write", self._handle_query_changed)
 
     def _build_ui(self, show_replace: bool) -> None:
         frame = ttk.Frame(self, padding=12)
@@ -82,10 +90,23 @@ class FindReplaceDialog(tk.Toplevel):
                 side="left"
             )
 
-        # TODO (Modül 3): Eşleşme sayacı etiketi ve canlı vurgulama desteği geliştirilebilir.
+        # Eşleşme sayacı: canlı arama sırasında ve Sonraki/Önceki sonrasında güncellenir.
         ttk.Label(frame, textvariable=self.info_var).grid(
             row=4, column=0, columnspan=3, sticky="w", pady=(4, 0)
         )
+
+    def _handle_query_changed(self, *_args: str) -> None:
+        """Canlı vurgulama: aranan metin veya seçenekler değişince tüm eşleşmeleri günceller."""
+        if self._on_query_changed is None:
+            return
+        query = self.find_var.get()
+        total = self._on_query_changed(query, self.case_var.get(), self.whole_word_var.get())
+        if not query:
+            self.info_var.set("")
+        elif total == 0:
+            self.info_var.set("Eşleşme bulunamadı.")
+        else:
+            self.info_var.set(f"Toplam eşleşme: {total}")
 
     def _update_match_info(self, found: bool) -> None:
         query = self.find_var.get()

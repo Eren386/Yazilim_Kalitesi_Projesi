@@ -13,6 +13,11 @@ THEMES: dict[str, dict[str, str]] = {
         "select_bg": "#BFDBFE",
         "select_fg": "#111827",
         "highlight_bg": "#FEF08A",
+        "highlight_fg": "#111827",
+        "toolbar_bg": "#E5E7EB",
+        "toolbar_fg": "#111827",
+        "toolbar_hover_bg": "#D1D5DB",
+        "toolbar_sep": "#9CA3AF",
         "cursor": "#111827",
     },
     "dark": {
@@ -27,6 +32,11 @@ THEMES: dict[str, dict[str, str]] = {
         "select_bg": "#45475A",
         "select_fg": "#CDD6F4",
         "highlight_bg": "#89B4FA",
+        "highlight_fg": "#11111B",
+        "toolbar_bg": "#11111B",
+        "toolbar_fg": "#CDD6F4",
+        "toolbar_hover_bg": "#313244",
+        "toolbar_sep": "#45475A",
         "cursor": "#F5E0DC",
     },
 }
