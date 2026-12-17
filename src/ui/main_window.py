@@ -209,6 +209,14 @@ class AsyaTextEditorApp:
             label="Satır Sonu Boşlukları Temizle",
             command=lambda: self._transform_text(text_ops.trim_trailing_whitespace),
         )
+        tools_menu.add_command(
+            label="Tekrar Eden Satırları Temizle",
+            command=lambda: self._transform_text(text_ops.remove_duplicate_lines),
+        )
+        tools_menu.add_separator()
+        tools_menu.add_command(
+            label="Şüpheli Karakterleri Bul...", command=self.show_suspicious_chars
+        )
         menubar.add_cascade(label="Metin Araçları", menu=tools_menu)
 
         # Görünüm Menüsü
@@ -240,17 +248,35 @@ class AsyaTextEditorApp:
         self.root.config(menu=menubar)
 
     def _bind_shortcuts(self) -> None:
-        self.root.bind("<Control-n>", lambda _e: self.new_file())
-        self.root.bind("<Control-o>", lambda _e: self.open_file_dialog())
-        self.root.bind("<Control-s>", lambda _e: self.save_file())
-        self.root.bind("<Control-Shift-S>", lambda _e: self.save_file_as())
-        self.root.bind("<Control-f>", lambda _e: self.open_find_dialog(False))
-        self.root.bind("<Control-h>", lambda _e: self.open_find_dialog(True))
-        self.root.bind("<Control-g>", lambda _e: self.open_goto_line())
-        self.root.bind("<Control-plus>", lambda _e: self.zoom_in())
-        self.root.bind("<Control-equal>", lambda _e: self.zoom_in())
-        self.root.bind("<Control-minus>", lambda _e: self.zoom_out())
-        self.root.bind("<Control-0>", lambda _e: self.zoom_reset())
+        shortcuts = [
+            ("<Control-n>", self.new_file),
+            ("<Control-o>", self.open_file_dialog),
+            ("<Control-s>", self.save_file),
+            ("<Control-Shift-S>", self.save_file_as),
+            ("<Control-f>", lambda: self.open_find_dialog(False)),
+            ("<Control-h>", lambda: self.open_find_dialog(True)),
+            ("<Control-g>", self.open_goto_line),
+            ("<Control-plus>", self.zoom_in),
+            ("<Control-equal>", self.zoom_in),
+            ("<Control-KP_Add>", self.zoom_in),
+            ("<Control-minus>", self.zoom_out),
+            ("<Control-KP_Subtract>", self.zoom_out),
+            ("<Control-0>", self.zoom_reset),
+        ]
+        for sequence, action in shortcuts:
+            handler = self._make_shortcut_handler(action)
+            self.root.bind(sequence, handler)
+            # Metin alanına da bağlanır ve "break" döndürülür: böylece Tk'nın varsayılan
+            # metin kısayolları (Ctrl+H geri silme, Ctrl+O satır ekleme) çalışmaz.
+            self.text_area.bind(sequence, handler)
+
+    @staticmethod
+    def _make_shortcut_handler(action):
+        def handler(_event: tk.Event) -> str:
+            action()
+            return "break"
+
+        return handler
 
     # ------------------------------------------------------------------
     # Satır numarası paneli (gutter)
@@ -362,8 +388,8 @@ class AsyaTextEditorApp:
 
     def _update_status_bar(self) -> None:
         cursor_pos = self.text_area.index(tk.INSERT)
-        line_str, col_str = cursor_pos.split(".")
-        col_num = int(col_str) + 1
+        line_str = cursor_pos.split(".")[0]
+        col_num = len(self.text_area.get(f"{line_str}.0", tk.INSERT)) + 1
 
         content = self._get_editor_text()
         stats = text_ops.compute_stats(content)
@@ -515,37 +541,53 @@ class AsyaTextEditorApp:
             pass
         self.text_area.focus_set()
 
+    def _replace_editor_content(self, updated: str) -> None:
+        """Tüm metni değiştirir; işlem tek adımda geri alınabilir (Ctrl+Z)."""
+        cursor = self.text_area.index(tk.INSERT)
+        self._suppress_modified = True
+        self.text_area.configure(autoseparators=False)
+        try:
+            self.text_area.edit_separator()
+            self.text_area.delete("1.0", tk.END)
+            if updated:
+                self.text_area.insert("1.0", updated)
+            self.text_area.edit_separator()
+            self.text_area.edit_modified(False)
+        finally:
+            self.text_area.configure(autoseparators=True)
+            self._suppress_modified = False
+        self.text_area.mark_set(tk.INSERT, cursor)
+        self.doc_state.is_dirty = True
+
     def _transform_text(self, transform_fn) -> None:
         current = self._get_editor_text()
         updated = transform_fn(current)
         if updated != current:
-            self._suppress_modified = True
-            try:
-                self.text_area.delete("1.0", tk.END)
-                if updated:
-                    self.text_area.insert("1.0", updated)
-                self.text_area.edit_modified(False)
-            finally:
-                self._suppress_modified = False
-            self.doc_state.is_dirty = True
+            self._replace_editor_content(updated)
             self._update_title()
             self._update_status_bar()
 
     # ------------------------------------------------------------------
     # Arama ve vurgulama
     # ------------------------------------------------------------------
+    # Konumlar "satır.0 + N karakter" biçiminde verilir ve uzunluklar get() ile ölçülür.
+    # Tk 8.6, emoji gibi U+FFFF üstü karakterleri bazı indekslerde 1, bazılarında 2 sayar;
+    # bu yöntem her iki durumda ve Tk 9'da da Python karakter sayımıyla aynı sonucu verir.
+    @staticmethod
+    def _match_span(line: int, column: int, length: int) -> tuple[str, str]:
+        """1-tabanlı (satır, sütun) konumundaki eşleşmenin Tk başlangıç/bitiş indeksleri."""
+        start_idx = f"{line}.0+{column - 1}c"
+        return start_idx, f"{start_idx}+{length}c"
+
+    def _char_offset(self, tk_index: str) -> int:
+        """Tk indeksini metin başından itibaren Python karakter konumuna çevirir."""
+        return len(self.text_area.get("1.0", tk_index))
+
     def _cursor_char_offset(self) -> int:
-        content = self._get_editor_text()
-        line_str, col_str = self.text_area.index(tk.INSERT).split(".")
-        target_line = int(line_str)
-        target_col = int(col_str)
-        lines = content.split("\n")
-        offset = sum(len(lines[i]) + 1 for i in range(min(target_line - 1, len(lines))))
-        return offset + target_col
+        return self._char_offset(tk.INSERT)
 
     def _select_match(self, match: SearchMatch) -> None:
-        start_idx = f"{match.line}.{match.column - 1}"
-        end_idx = f"{start_idx}+{match.end - match.start}c"
+        start_idx, end_idx = self._match_span(match.line, match.column, match.end - match.start)
         self.text_area.tag_remove("sel", "1.0", tk.END)
         self.text_area.tag_add("sel", start_idx, end_idx)
         self.text_area.mark_set(tk.INSERT, end_idx)
@@ -560,14 +602,43 @@ class AsyaTextEditorApp:
         self._clear_highlights()
         if not query:
             return 0
-        matches = search_replace.find_all(
-            self._get_editor_text(), query, case_sensitive, whole_word
-        )
+        content = self._get_editor_text()
+        matches = search_replace.find_all(content, query, case_sensitive, whole_word)
         for match in matches[:MAX_HIGHLIGHTED_MATCHES]:
-            start_idx = f"{match.line}.{match.column - 1}"
-            end_idx = f"{start_idx}+{match.end - match.start}c"
+            start_idx, end_idx = self._match_span(
+                match.line, match.column, match.end - match.start
+            )
             self.text_area.tag_add(HIGHLIGHT_TAG, start_idx, end_idx)
         return len(matches)
+
+    def show_suspicious_chars(self) -> None:
+        """Görünmez, yön değiştiren veya Latin harfi taklit eden karakterleri vurgular."""
+        content = self._get_editor_text()
+        findings = text_ops.find_suspicious_chars(content)
+        self._clear_highlights()
+        if not findings:
+            messagebox.showinfo("Şüpheli Karakterler", "Şüpheli karakter bulunamadı.")
+            return
+
+        for item in findings[:MAX_HIGHLIGHTED_MATCHES]:
+            start_idx, end_idx = self._match_span(item.line, item.column, 1)
+            self.text_area.tag_add(HIGHLIGHT_TAG, start_idx, end_idx)
+        first = findings[0]
+        self._select_match(
+            SearchMatch(start=first.index, end=first.index + 1, line=first.line, column=first.column)
+        )
+
+        shown = 15
+        lines = [
+            f"Satır {f.line}, Sütun {f.column}: {f.code} {f.name} ({f.kind})"
+            for f in findings[:shown]
+        ]
+        if len(findings) > shown:
+            lines.append(f"... ve {len(findings) - shown} karakter daha")
+        messagebox.showwarning(
+            "Şüpheli Karakterler",
+            f"{len(findings)} şüpheli karakter bulundu ve vurgulandı:\n\n" + "\n".join(lines),
+        )
 
     def open_find_dialog(self, show_replace: bool) -> None:
         if self._find_dialog is not None and self._find_dialog.winfo_exists():
@@ -578,8 +649,8 @@ class AsyaTextEditorApp:
             on_find_prev=self._find_prev_action,
             on_replace_one=self._replace_one_action,
             on_replace_all=self._replace_all_action,
-            on_count_matches=lambda q, cs, ww: len(
-                search_replace.find_all(self._get_editor_text(), q, cs, ww)
+            on_count_matches=lambda q, cs, ww: search_replace.count_matches(
+                self._get_editor_text(), q, cs, ww
             ),
             on_query_changed=self._highlight_matches,
             show_replace=show_replace,
@@ -610,6 +681,12 @@ class AsyaTextEditorApp:
         self._highlight_matches(query, case_sensitive, whole_word)
         content = self._get_editor_text()
         offset = self._cursor_char_offset()
+        # İmleç seçili eşleşmenin sonundadır; "Önceki" o eşleşmeyi tekrar seçmemeli.
+        try:
+            sel_start = self.text_area.index("sel.first")
+            offset = min(offset, self._char_offset(sel_start))
+        except tk.TclError:
+            pass
         match = search_replace.find_previous(
             content, query, start_index=offset, case_sensitive=case_sensitive, whole_word=whole_word
         )
@@ -626,9 +703,7 @@ class AsyaTextEditorApp:
         # Seçili bir eşleşme varsa başlangıcından itibaren ara
         try:
             sel_start = self.text_area.index("sel.first")
-            line_s, col_s = sel_start.split(".")
-            lines = content.split("\n")
-            offset = sum(len(lines[i]) + 1 for i in range(int(line_s) - 1)) + int(col_s)
+            offset = self._char_offset(sel_start)
         except tk.TclError:
             pass
 
@@ -639,14 +714,12 @@ class AsyaTextEditorApp:
             return False
 
         updated = search_replace.replace_one(content, match, replacement)
-        self._suppress_modified = True
-        try:
-            self.text_area.delete("1.0", tk.END)
-            self.text_area.insert("1.0", updated)
-            self.text_area.edit_modified(False)
-        finally:
-            self._suppress_modified = False
-        self.doc_state.is_dirty = True
+        self._replace_editor_content(updated)
+        # İmleç değiştirilen metnin sonuna konur; sonraki "Değiştir" bir sonraki eşleşmeye geçer.
+        _start, end_idx = self._match_span(match.line, match.column, len(replacement))
+        self.text_area.tag_remove("sel", "1.0", tk.END)
+        self.text_area.mark_set(tk.INSERT, end_idx)
+        self.text_area.see(end_idx)
         self._highlight_matches(query, case_sensitive, whole_word)
         self._update_title()
         self._update_status_bar()
@@ -660,14 +733,7 @@ class AsyaTextEditorApp:
             content, query, replacement, case_sensitive=case_sensitive, whole_word=whole_word
         )
         if count > 0:
-            self._suppress_modified = True
-            try:
-                self.text_area.delete("1.0", tk.END)
-                self.text_area.insert("1.0", updated)
-                self.text_area.edit_modified(False)
-            finally:
-                self._suppress_modified = False
-            self.doc_state.is_dirty = True
+            self._replace_editor_content(updated)
             self._highlight_matches(query, case_sensitive, whole_word)
             self._update_title()
             self._update_status_bar()
