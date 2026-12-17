@@ -22,3 +22,6 @@ settings.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Mutasyon testi geçici çalışma klasörü
+.mutation_tmp/

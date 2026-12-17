@@ -43,6 +43,8 @@ class AsyaTextEditorApp:
         self.root.geometry("960x640")
         self.root.minsize(640, 420)
         self.root.protocol("WM_DELETE_WINDOW", self.on_exit)
+        # Tcl/Tk 8.6 emoji gibi U+FFFF üstü karakterleri 2 sayar; Tk 9 ise 1 sayar.
+        self._astral_width = int(self.root.tk.call("string", "length", "\U0001F600"))
 
         self._build_widgets()
         self._build_menus()
@@ -209,6 +211,14 @@ class AsyaTextEditorApp:
             label="Satır Sonu Boşlukları Temizle",
             command=lambda: self._transform_text(text_ops.trim_trailing_whitespace),
         )
+        tools_menu.add_command(
+            label="Tekrar Eden Satırları Temizle",
+            command=lambda: self._transform_text(text_ops.remove_duplicate_lines),
+        )
+        tools_menu.add_separator()
+        tools_menu.add_command(
+            label="Şüpheli Karakterleri Bul...", command=self.show_suspicious_chars
+        )
         menubar.add_cascade(label="Metin Araçları", menu=tools_menu)
 
         # Görünüm Menüsü
@@ -363,7 +373,8 @@ class AsyaTextEditorApp:
     def _update_status_bar(self) -> None:
         cursor_pos = self.text_area.index(tk.INSERT)
         line_str, col_str = cursor_pos.split(".")
-        col_num = int(col_str) + 1
+        line_text = self.text_area.get(f"{line_str}.0", f"{line_str}.end")
+        col_num = text_ops.tk_column_to_python(line_text, int(col_str), self._astral_width) + 1
 
         content = self._get_editor_text()
         stats = text_ops.compute_stats(content)
@@ -534,18 +545,16 @@ class AsyaTextEditorApp:
     # ------------------------------------------------------------------
     # Arama ve vurgulama
     # ------------------------------------------------------------------
+    def _index_mapper(self, content: str) -> text_ops.TkIndexMapper:
+        return text_ops.TkIndexMapper(content, self._astral_width)
+
     def _cursor_char_offset(self) -> int:
         content = self._get_editor_text()
-        line_str, col_str = self.text_area.index(tk.INSERT).split(".")
-        target_line = int(line_str)
-        target_col = int(col_str)
-        lines = content.split("\n")
-        offset = sum(len(lines[i]) + 1 for i in range(min(target_line - 1, len(lines))))
-        return offset + target_col
+        return self._index_mapper(content).from_tk(self.text_area.index(tk.INSERT))
 
     def _select_match(self, match: SearchMatch) -> None:
-        start_idx = f"{match.line}.{match.column - 1}"
-        end_idx = f"{start_idx}+{match.end - match.start}c"
+        mapper = self._index_mapper(self._get_editor_text())
+        start_idx, end_idx = mapper.span_to_tk(match.start, match.end, match.line, match.column)
         self.text_area.tag_remove("sel", "1.0", tk.END)
         self.text_area.tag_add("sel", start_idx, end_idx)
         self.text_area.mark_set(tk.INSERT, end_idx)
@@ -560,14 +569,47 @@ class AsyaTextEditorApp:
         self._clear_highlights()
         if not query:
             return 0
-        matches = search_replace.find_all(
-            self._get_editor_text(), query, case_sensitive, whole_word
-        )
+        content = self._get_editor_text()
+        matches = search_replace.find_all(content, query, case_sensitive, whole_word)
+        mapper = self._index_mapper(content)
         for match in matches[:MAX_HIGHLIGHTED_MATCHES]:
-            start_idx = f"{match.line}.{match.column - 1}"
-            end_idx = f"{start_idx}+{match.end - match.start}c"
+            start_idx, end_idx = mapper.span_to_tk(
+                match.start, match.end, match.line, match.column
+            )
             self.text_area.tag_add(HIGHLIGHT_TAG, start_idx, end_idx)
         return len(matches)
+
+    def show_suspicious_chars(self) -> None:
+        """Görünmez, yön değiştiren veya Latin harfi taklit eden karakterleri vurgular."""
+        content = self._get_editor_text()
+        findings = text_ops.find_suspicious_chars(content)
+        self._clear_highlights()
+        if not findings:
+            messagebox.showinfo("Şüpheli Karakterler", "Şüpheli karakter bulunamadı.")
+            return
+
+        mapper = self._index_mapper(content)
+        for item in findings[:MAX_HIGHLIGHTED_MATCHES]:
+            start_idx, end_idx = mapper.span_to_tk(
+                item.index, item.index + 1, item.line, item.column
+            )
+            self.text_area.tag_add(HIGHLIGHT_TAG, start_idx, end_idx)
+        first = findings[0]
+        self._select_match(
+            SearchMatch(start=first.index, end=first.index + 1, line=first.line, column=first.column)
+        )
+
+        shown = 15
+        lines = [
+            f"Satır {f.line}, Sütun {f.column}: {f.code} {f.name} ({f.kind})"
+            for f in findings[:shown]
+        ]
+        if len(findings) > shown:
+            lines.append(f"... ve {len(findings) - shown} karakter daha")
+        messagebox.showwarning(
+            "Şüpheli Karakterler",
+            f"{len(findings)} şüpheli karakter bulundu ve vurgulandı:\n\n" + "\n".join(lines),
+        )
 
     def open_find_dialog(self, show_replace: bool) -> None:
         if self._find_dialog is not None and self._find_dialog.winfo_exists():
@@ -610,6 +652,12 @@ class AsyaTextEditorApp:
         self._highlight_matches(query, case_sensitive, whole_word)
         content = self._get_editor_text()
         offset = self._cursor_char_offset()
+        # İmleç seçili eşleşmenin sonundadır; "Önceki" o eşleşmeyi tekrar seçmemeli.
+        try:
+            sel_start = self.text_area.index("sel.first")
+            offset = min(offset, self._index_mapper(content).from_tk(sel_start))
+        except tk.TclError:
+            pass
         match = search_replace.find_previous(
             content, query, start_index=offset, case_sensitive=case_sensitive, whole_word=whole_word
         )
@@ -626,9 +674,7 @@ class AsyaTextEditorApp:
         # Seçili bir eşleşme varsa başlangıcından itibaren ara
         try:
             sel_start = self.text_area.index("sel.first")
-            line_s, col_s = sel_start.split(".")
-            lines = content.split("\n")
-            offset = sum(len(lines[i]) + 1 for i in range(int(line_s) - 1)) + int(col_s)
+            offset = self._index_mapper(content).from_tk(sel_start)
         except tk.TclError:
             pass
 
