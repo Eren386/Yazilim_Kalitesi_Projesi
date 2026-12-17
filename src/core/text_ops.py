@@ -11,16 +11,16 @@ from src.core.models import InvalidLineNumberError, TextStats
 
 WORDS_PER_MINUTE = 200
 
-_W = r"\w[\ẁ-ͯ]*"
-_WORD_PATTERN = re.compile(rf"{_W}(?:['’]{_W})*")
+_W = r"\w[\w\u0300-\u036f]*"
+_WORD_PATTERN = re.compile(rf"{_W}(?:['\u2019]{_W})*")
 
 # str.title() ile farklı sonuç verebilecek karakterler kesin yola gider.
 _TITLE_UNSAFE = re.compile(
-    "[ªµºßŉ̀-ͯⒶ-ⓩ]|[ƀ-\U0010ffff](?<=\\w)"
+    "[\u00aa\u00b5\u00ba\u00df\u0149\u0300-\u036f\u24b6-\u24e9]|[\u0180-\U0010ffff](?<=\\w)"
 )
-_WORD_START_I = re.compile(r"i(?<!\wi)(?<!\w['’]i)")
+_WORD_START_I = re.compile(r"i(?<!\wi)(?<!\w['\u2019]i)")
 # "3Üncü" ve "Türkiye'Nin" gibi fazladan büyütmeler geri alınır.
-_TITLE_OVERCAPITALIZED = re.compile(r"[0-9_'’](?:(?<=[0-9_])|(?<=\w['’]))[^\W0-9_]")
+_TITLE_OVERCAPITALIZED = re.compile(r"[0-9_'\u2019](?:(?<=[0-9_])|(?<=\w['\u2019]))[^\W0-9_]")
 
 
 def compute_stats(text: str) -> TextStats:
@@ -40,7 +40,6 @@ def compute_stats(text: str) -> TextStats:
     word_count = len(words)
     line_count = text.count("\n") + 1
     reading_time_seconds = (
-        # eşdeğer-mutant: `>` -> `>=`; 0 kelimede iki dal da 0 verir.
         math.ceil((word_count / WORDS_PER_MINUTE) * 60) if word_count > 0 else 0
     )
 
@@ -81,7 +80,6 @@ def to_titlecase(text: str) -> str:
         return _titlecase_exact(text)
     titled = _WORD_START_I.sub("İ", lowered).title()
     return _TITLE_OVERCAPITALIZED.sub(
-        # eşdeğer-mutant: `[:-1]` -> `[:1]`; eşleşme her zaman tam 2 karakterdir.
         lambda m: m.group()[:-1] + lowered[m.end() - 1], titled
     )
 
@@ -103,7 +101,7 @@ def _join_lines(lines: list[str], ends_with_newline: bool) -> str:
 # "ç" anahtarda "c" + en büyük karakter olur: c < ç < d. "ı" ise "i" yerine geçer.
 _AFTER = "\U0010ffff"
 _SORT_KEY_REPLACEMENTS = (
-    ("î", "i"), ("â", "a"), ("û", "u"),
+    ("\u00ee", "i"), ("\u00e2", "a"), ("\u00fb", "u"),
     ("i", "i" + _AFTER), ("ı", "i"),  # sıra önemli: önce "i", sonra "ı"
     ("ç", "c" + _AFTER), ("ğ", "g" + _AFTER), ("ö", "o" + _AFTER),
     ("ş", "s" + _AFTER), ("ü", "u" + _AFTER),
@@ -172,76 +170,12 @@ def validate_line_number(text: str, line_number: int) -> int:
     return line_number
 
 
-# eşdeğer-mutant: blok boyutu yalnızca hızı etkiler (testler 1 ve 4 ile de sınar).
-_CHUNK = 1 << 16
-
-
-def _first_difference(a: str, b: str, lo: int, hi: int) -> int:
-    """a[lo:hi] != b[lo:hi] iken ilk farklı konumu ikili aramayla bulur."""
-    while hi - lo > 1:
-        mid = (lo + hi) // 2
-        if a[lo:mid] == b[lo:mid]:
-            lo = mid
-        else:
-            hi = mid
-    return lo
-
-
-def _common_prefix_length(a: str, b: str) -> int:
-    limit = min(len(a), len(b))
-    i = 0
-    while i < limit:
-        # eşdeğer-mutant: `limit - i` -> `limit + i`; taşan blokta ikili arama yine `limit` verir.
-        step = min(_CHUNK, limit - i)
-        if a[i : i + step] != b[i : i + step]:
-            return _first_difference(a, b, i, i + step)
-        i += step
-    return limit
-
-
-def _common_suffix_length(a: str, b: str, limit: int) -> int:
-    """Örtüşmeyi önlemek için en fazla `limit` karakterlik ortak sonek uzunluğu."""
-    a_end, b_end = len(a), len(b)
-    matched = 0
-    while matched < limit:
-        step = min(_CHUNK, limit - matched)
-        a_part = a[a_end - matched - step : a_end - matched]
-        b_part = b[b_end - matched - step : b_end - matched]
-        if a_part != b_part:
-            return matched + _first_difference(a_part[::-1], b_part[::-1], 0, step)
-        matched += step
-    return limit
-
-
-def changed_span(old: str, new: str) -> tuple[int, int, int]:
-    """İki metin arasında değişen tek aralığı bulur: (başlangıç, eski_bitiş, yeni_bitiş)."""
-    start = _common_prefix_length(old, new)
-    suffix = _common_suffix_length(old, new, min(len(old), len(new)) - start)
-    return start, len(old) - suffix, len(new) - suffix
-
-
-def changed_lines(old: str, new: str, limit: int) -> Optional[list[tuple[int, str, str]]]:
-    """Satır sayısı aynı kalan değişikliklerde farklı satırları (0-tabanlı no, eski, yeni) verir."""
-    old_lines = old.split("\n")
-    new_lines = new.split("\n")
-    if len(old_lines) != len(new_lines):
-        return None
-    diffs: list[tuple[int, str, str]] = []
-    for number, (before, after) in enumerate(zip(old_lines, new_lines)):
-        if before != after:
-            diffs.append((number, before, after))
-            if len(diffs) > limit:
-                return None
-    return diffs
-
-
 # Tk 8.6, emoji gibi U+FFFF üstü karakterleri 2 birim sayar.
 _ASTRAL = re.compile("[\U00010000-\U0010ffff]")
 
 
 def tk_column_to_python(line_text: str, tk_column: int, astral_width: int = 1) -> int:
     """Bir satırdaki Tk sütununu (0-tabanlı) Python sütununa (0-tabanlı) çevirir."""
-    # eşdeğer-mutant: `or` -> `and`; hızlı yol atlanırsa döngü aynı sonucu verir.
     if astral_width == 1 or not _ASTRAL.search(line_text):
         return max(0, min(tk_column, len(line_text)))
     units = 0
@@ -252,20 +186,8 @@ def tk_column_to_python(line_text: str, tk_column: int, astral_width: int = 1) -
     return len(line_text)
 
 
-def python_index_to_tk(text: str, index: int, astral_width: int = 1) -> str:
-    """Tek bir Python indeksini Tk "satır.sütun" indeksine çevirir."""
-    line = text.count("\n", 0, index) + 1
-    line_start = text.rfind("\n", 0, index) + 1
-    column = index - line_start
-    # eşdeğer-mutant: `>` -> `>=`; genişlik 1 iken eklenen (1 - 1) * n = 0 olur.
-    if astral_width > 1:
-        column += (astral_width - 1) * len(_ASTRAL.findall(text, line_start, index))
-    return f"{line}.{column}"
-
-
 def _line_start(text: str, line: int) -> int:
     """1-tabanlı `line` satırının başladığı indeks; satır yoksa son satırın başı."""
-    # eşdeğer-mutant: `<=` -> `<`; 1. satırda {0} tekrarlı kalıp da 0 döndürür.
     if line <= 1:
         return 0
     match = re.match(r"(?:[^\n]*\n){%d}" % (line - 1), text)
@@ -292,7 +214,6 @@ class TkIndexMapper:
         self._scanned = 0
 
     def _scan_until(self, index: int) -> None:
-        # eşdeğer-mutant: `>` -> `>=`; boş aralığı taramak bir şey eklemez.
         if index > self._scanned:
             self._astral.extend(m.start() for m in _ASTRAL.finditer(self._text, self._scanned, index))
             self._scanned = index
@@ -300,7 +221,6 @@ class TkIndexMapper:
     def to_tk(self, index: int, line: int, column: int) -> str:
         """1-tabanlı (line, column) konumundaki Python indeksini Tk indeksine çevirir."""
         tk_column = column - 1
-        # eşdeğer-mutant: `>` -> `>=`; genişlik 1 iken kaydırma (1 - 1) * n = 0 olur.
         if self._width > 1:
             self._scan_until(index)
             line_start = index - tk_column
@@ -346,22 +266,22 @@ KIND_CONTROL = "kontrol karakteri"
 KIND_HOMOGLYPH = "benzer harf (karışık alfabe)"
 
 # Trojan Source (CVE-2021-42574)
-_BIDI_CHARS = frozenset("‪‫‬‭‮⁦⁧⁨⁩‎‏؜")
-_ZWJ = "‍"
-_ZERO_WIDTH_JOINERS = frozenset("‌‍")
-_EMOJI_VARIATION_SELECTORS = frozenset("︎️")
+_BIDI_CHARS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c")
+_ZWJ = "\u200d"
+_ZERO_WIDTH_JOINERS = frozenset("\u200c\u200d")
+_EMOJI_VARIATION_SELECTORS = frozenset("\ufe0e\ufe0f")
 
 _SUSPICIOUS_CANDIDATES = re.compile(
     "["
     "\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"  # kontrol karakterleri (ANSI kaçış \x1b dahil)
-    " ­͏؜ᅟᅠ឴឵᠎"
-    " -‏ -  -⁯　ㅤ﻿ﾠ￹-￻"
+    "\u00a0\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e"
+    "\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\u3164\ufeff\uffa0\ufff9-\ufffb"
     "\U000e0000-\U000e007f"  # Unicode etiket karakterleri ("ASCII smuggling")
     "\U000e0100-\U000e01ef"  # ek varyasyon seçicileri (gizli veri taşıma)
     "]"
 )
-_GREEK_CYRILLIC = re.compile("[Ͱ-ϿЀ-ӿ]")
-_LATIN_LETTER = re.compile("[A-Za-zÀ-ɏ]")
+_GREEK_CYRILLIC = re.compile("[\u0370-\u03ff\u0400-\u04ff]")
+_LATIN_LETTER = re.compile("[A-Za-z\u00c0-\u024f]")
 _WORD = re.compile(r"\w+")
 
 
@@ -372,7 +292,6 @@ def _classify(text: str, index: int) -> Optional[str]:
     if ch in _ZERO_WIDTH_JOINERS:
         # Emoji dizilerindeki birleştiriciler meşrudur.
         prev_index = index - 1
-        # eşdeğer-mutant: `>=` -> `>`, `0` -> `1`; 0. indeksteki seçici iki yolda da işaretlenir.
         if prev_index >= 0 and text[prev_index] in _EMOJI_VARIATION_SELECTORS:
             prev_index -= 1
         prev = text[prev_index] if prev_index >= 0 else ""

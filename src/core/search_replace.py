@@ -17,7 +17,7 @@ _TR_I_CLASSES = {
 }
 
 # NFD yazımda "ş" = "s" + U+0327.
-_MARKS = "̀-ͯ᪰-᫿᷀-᷿⃐-⃿︠-︯"
+_MARKS = "\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f"
 _COMBINING_RUN = re.compile(f"[^{_MARKS}][{_MARKS}]+", re.DOTALL)
 _MARK_CHAR = re.compile(f"[{_MARKS}]")
 _MARK_RANGES = ((0x0300, 0x036F), (0x1AB0, 0x1AFF), (0x1DC0, 0x1DFF), (0x20D0, 0x20FF), (0xFE20, 0xFE2F))
@@ -76,7 +76,6 @@ class _NormalizedView:
         orig_start, orig_len = self._orig_starts[i], self._orig_lens[i]
         if index == orig_start:
             return norm_start
-        # eşdeğer-mutant: `<` -> `<=`; tam sınırda iki dal da norm_start + norm_len verir.
         if index < orig_start + orig_len:
             return norm_start + norm_len
         return norm_start + norm_len + (index - orig_start - orig_len)
@@ -94,7 +93,6 @@ def _compile_pattern(query: str, case_sensitive: bool, whole_word: bool) -> re.P
     if whole_word:
         # \b yerine: "(1)" gibi aramalarda da çalışır.
         body = rf"(?<!\w){body}(?!\w)"
-    # eşdeğer-mutant: 0 -> 1; 1 değerli bayrak düz metin aramasını etkilemez.
     flags = 0 if case_sensitive else re.IGNORECASE
     return re.compile(body, flags)
 
@@ -108,7 +106,6 @@ def _prepare(
 
 def _is_plain(view: _NormalizedView, text: str) -> bool:
     """Metin NFC ve birleşik işaretsizse True (indeks eşlemesi gerekmez)."""
-    # eşdeğer-mutant: `is` -> `is not`; işaretsiz metinde görünüm içerikçe metne eşittir.
     same_text = view.text is text
     return same_text and _MARK_CHAR.search(text) is None
 
@@ -203,7 +200,6 @@ def find_next(
     """start_index konumunda veya sonrasında başlayan ilk eşleşmeyi bulur."""
     for span in _iter_spans(text, query, case_sensitive, whole_word, start_index):
         return _make_match(text, span)
-    # eşdeğer-mutant: `>` -> `>=`; 0'dan ikinci tarama da sonuçsuzdur (yalnızca performans).
     if wrap and start_index > 0:
         for span in _iter_spans(text, query, case_sensitive, whole_word):
             return _make_match(text, span)
@@ -224,7 +220,6 @@ def find_previous(
     for span in _iter_spans(text, query, case_sensitive, whole_word):
         if span[0] < start_index:
             before = span
-        # eşdeğer-mutant: `or` -> `and`; erken çıkış sonucu değil yalnızca süreyi etkiler.
         elif before is not None or not wrap:
             break
         last = span

@@ -620,8 +620,8 @@ class AsyaTextEditorApp:
             on_find_prev=self._find_prev_action,
             on_replace_one=self._replace_one_action,
             on_replace_all=self._replace_all_action,
-            on_count_matches=lambda q, cs, ww: len(
-                search_replace.find_all(self._get_editor_text(), q, cs, ww)
+            on_count_matches=lambda q, cs, ww: search_replace.count_matches(
+                self._get_editor_text(), q, cs, ww
             ),
             on_query_changed=self._highlight_matches,
             show_replace=show_replace,
