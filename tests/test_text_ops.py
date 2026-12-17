@@ -176,23 +176,6 @@ class TestTextOps(unittest.TestCase):
     def test_pure_cyrillic_word_is_not_homoglyph(self) -> None:
         self.assertEqual(text_ops.find_suspicious_chars("привет dünya"), [])
 
-    # ------------------------------------------------------------------
-    # Arayüz indeks dönüşümü (emoji, Tk'da 2 birim sayılabilir)
-    # ------------------------------------------------------------------
-    def test_tk_column_to_python_with_emoji(self) -> None:
-        line = "a\U0001F600b"
-        self.assertEqual(text_ops.tk_column_to_python(line, 3, astral_width=2), 2)
-        self.assertEqual(text_ops.tk_column_to_python(line, 2, astral_width=1), 2)
-        self.assertEqual(text_ops.tk_column_to_python(line, 99, astral_width=1), 3)
-
-    def test_tk_index_mapper_roundtrip(self) -> None:
-        text = "x\n\U0001F600ab\nson"
-        mapper = text_ops.TkIndexMapper(text, astral_width=2)
-        start, end = mapper.span_to_tk(3, 5, 2, 2)
-        self.assertEqual((start, end), ("2.2", "2.4"))
-        self.assertEqual(mapper.from_tk(start), 3)
-        self.assertEqual(mapper.from_tk("3.0"), 6)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,6 @@
 import math
 import re
 import unicodedata
-from bisect import bisect_left
 from dataclasses import dataclass
 from typing import Optional
 
@@ -168,82 +167,6 @@ def validate_line_number(text: str, line_number: int) -> int:
             f"Satır numarası 1 ile {max_line} arasında olmalıdır (girilen: {line_number})."
         )
     return line_number
-
-
-# Tk 8.6, emoji gibi U+FFFF üstü karakterleri 2 birim sayar.
-_ASTRAL = re.compile("[\U00010000-\U0010ffff]")
-
-
-def tk_column_to_python(line_text: str, tk_column: int, astral_width: int = 1) -> int:
-    """Bir satırdaki Tk sütununu (0-tabanlı) Python sütununa (0-tabanlı) çevirir."""
-    if astral_width == 1 or not _ASTRAL.search(line_text):
-        return max(0, min(tk_column, len(line_text)))
-    units = 0
-    for i, ch in enumerate(line_text):
-        if units >= tk_column:
-            return i
-        units += astral_width if ord(ch) > 0xFFFF else 1
-    return len(line_text)
-
-
-def _line_start(text: str, line: int) -> int:
-    """1-tabanlı `line` satırının başladığı indeks; satır yoksa son satırın başı."""
-    if line <= 1:
-        return 0
-    match = re.match(r"(?:[^\n]*\n){%d}" % (line - 1), text)
-    return match.end() if match else text.rfind("\n") + 1
-
-
-def tk_index_to_python(text: str, tk_index: str, astral_width: int = 1) -> int:
-    """Tk "satır.sütun" indeksini Python karakter indeksine çevirir."""
-    line_str, col_str = tk_index.split(".")
-    line_start = _line_start(text, int(line_str))
-    line_end = text.find("\n", line_start)
-    if line_end == -1:
-        line_end = len(text)
-    return line_start + tk_column_to_python(text[line_start:line_end], int(col_str), astral_width)
-
-
-class TkIndexMapper:
-    """Bir metin için Python indekslerini Tk "satır.sütun" indekslerine çevirir."""
-
-    def __init__(self, text: str, astral_width: int = 1) -> None:
-        self._text = text
-        self._width = astral_width
-        self._astral: list[int] = []
-        self._scanned = 0
-
-    def _scan_until(self, index: int) -> None:
-        if index > self._scanned:
-            self._astral.extend(m.start() for m in _ASTRAL.finditer(self._text, self._scanned, index))
-            self._scanned = index
-
-    def to_tk(self, index: int, line: int, column: int) -> str:
-        """1-tabanlı (line, column) konumundaki Python indeksini Tk indeksine çevirir."""
-        tk_column = column - 1
-        if self._width > 1:
-            self._scan_until(index)
-            line_start = index - tk_column
-            astral_before = bisect_left(self._astral, index) - bisect_left(
-                self._astral, line_start
-            )
-            tk_column += (self._width - 1) * astral_before
-        return f"{line}.{tk_column}"
-
-    def span_to_tk(self, start: int, end: int, line: int, column: int) -> tuple[str, str]:
-        """[start, end) aralığını (başlangıç, bitiş) Tk indekslerine çevirir."""
-        segment = self._text[start:end]
-        newlines = segment.count("\n")
-        if newlines == 0:
-            end_line, end_column = line, column + len(segment)
-        else:
-            end_line = line + newlines
-            end_column = len(segment) - segment.rfind("\n")
-        return self.to_tk(start, line, column), self.to_tk(end, end_line, end_column)
-
-    def from_tk(self, tk_index: str) -> int:
-        """Tk "satır.sütun" indeksini Python karakter indeksine çevirir."""
-        return tk_index_to_python(self._text, tk_index, self._width)
 
 
 @dataclass(frozen=True)

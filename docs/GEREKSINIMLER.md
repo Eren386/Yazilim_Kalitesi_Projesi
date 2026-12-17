@@ -15,7 +15,7 @@ Bu belge, **Grup 10** tarafından geliştirilen **AsyaTextEditör** uygulamasın
 - **FR-06 (Son Açılan Dosyalar):** Başarıyla açılan veya kaydedilen dosya yolları tekrar etmeyecek şekilde en başa eklenerek en fazla **5** kayıt (`MAX_RECENT_FILES = 5`) olarak `settings.json` dosyasında saklanmalıdır. Bu dosyalar `Dosya > Son Açılan Dosyalar` alt menüsünden açılabilmeli; diskte artık bulunmayan yollar uygulama açılışında listeden temizlenmelidir.
 
 ### Düzenleme ve Arama
-- **FR-07 (Geri Al / Yinele):** Editör `Ctrl+Z` (Geri Al) ve `Ctrl+Y` (Yinele) işlemlerini desteklemelidir.
+- **FR-07 (Geri Al / Yinele):** Editör `Ctrl+Z` (Geri Al) ve `Ctrl+Y` (Yinele) işlemlerini desteklemelidir. `Metin Araçları` dönüşümleri ile `Değiştir` / `Tümünü Değiştir` işlemleri tek adımda geri alınabilmelidir.
 - **FR-08 (Metin Arama):** `Düzenle > Bul` (`Ctrl+F`) ile metin içinde `Sonraki` ve `Önceki` yönlü arama yapılabilmelidir. Boş arama metni girildiğinde eşleşme aranmamalı ve kullanıcı bilgilendirilmelidir.
 - **FR-09 (Arama Seçenekleri ve Başa/Sona Sarma):** Arama işleminde `Büyük/Küçük Harf Duyarlı` ve `Tam Sözcük` seçenekleri desteklenmeli; belgenin sonuna/başına gelindiğinde sarma (`wrap=True`) ile diğer uçtaki eşleşmeye geçilmelidir.
 - **FR-10 (Tekil Değiştir ve Tümünü Değiştir):** `Düzenle > Bul ve Değiştir` (`Ctrl+H`) penceresinde `Değiştir` yalnızca mevcut/sonraki eşleşmeyi değiştirmeli; `Tümünü Değiştir` tüm eşleşmeleri değiştirip toplam değişiklik sayısını kullanıcıya bildirmelidir.
