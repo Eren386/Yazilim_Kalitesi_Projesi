@@ -109,6 +109,16 @@ class AsyaTextEditorApp:
         self.text_area.bind("<KeyRelease>", lambda _e: self._update_status_bar())
         self.text_area.bind("<ButtonRelease-1>", lambda _e: self._update_status_bar())
         self.text_area.bind("<Configure>", lambda _e: self._schedule_gutter_redraw())
+        # Kelime/satır bazlı geri alma: boşluk, enter, sekme ve yapıştırma/kesme öncesi ayraç koy.
+        for sep_event in (
+            "<KeyPress-space>",
+            "<KeyPress-Return>",
+            "<KeyPress-KP_Enter>",
+            "<KeyPress-Tab>",
+        ):
+            self.text_area.bind(sep_event, self._insert_undo_separator, add="+")
+        self.text_area.bind("<<Paste>>", self._insert_undo_separator, add="+")
+        self.text_area.bind("<<Cut>>", self._insert_undo_separator, add="+")
 
     def _build_toolbar(self) -> None:
         self.toolbar = tk.Frame(self.root, padx=6, pady=4)
@@ -253,6 +263,9 @@ class AsyaTextEditorApp:
             ("<Control-o>", self.open_file_dialog),
             ("<Control-s>", self.save_file),
             ("<Control-Shift-S>", self.save_file_as),
+            ("<Control-z>", self.undo),
+            ("<Control-y>", self.redo),
+            ("<Control-Shift-Z>", self.redo),
             ("<Control-f>", lambda: self.open_find_dialog(False)),
             ("<Control-h>", lambda: self.open_find_dialog(True)),
             ("<Control-g>", self.open_goto_line),
@@ -366,14 +379,23 @@ class AsyaTextEditorApp:
         finally:
             self._suppress_modified = False
 
+    def _insert_undo_separator(self, _event: Optional[tk.Event] = None) -> None:
+        """Geri alma yığınına ayraç ekler; tuş/olay akışını kesmemek için None döndürür."""
+        self.text_area.edit_separator()
+
+    def _sync_dirty_state(self) -> None:
+        """Metin alanını son kaydedilen/açılan içerikle karşılaştırarak dirty durumunu günceller."""
+        is_dirty = self._get_editor_text() != self.doc_state.content
+        if is_dirty != self.doc_state.is_dirty:
+            self.doc_state.is_dirty = is_dirty
+            self._update_title()
+
     def _on_text_modified(self, _event: tk.Event) -> None:
         if self._suppress_modified:
             self.text_area.edit_modified(False)
             return
         if self.text_area.edit_modified():
-            if not self.doc_state.is_dirty:
-                self.doc_state.is_dirty = True
-                self._update_title()
+            self._sync_dirty_state()
             self.text_area.edit_modified(False)
             self._update_status_bar()
 
@@ -532,6 +554,13 @@ class AsyaTextEditorApp:
             self.text_area.edit_undo()
         except tk.TclError:
             pass
+        self._suppress_modified = True
+        try:
+            self.text_area.edit_modified(False)
+        finally:
+            self._suppress_modified = False
+        self._sync_dirty_state()
+        self._update_status_bar()
         self.text_area.focus_set()
 
     def redo(self) -> None:
@@ -539,6 +568,13 @@ class AsyaTextEditorApp:
             self.text_area.edit_redo()
         except tk.TclError:
             pass
+        self._suppress_modified = True
+        try:
+            self.text_area.edit_modified(False)
+        finally:
+            self._suppress_modified = False
+        self._sync_dirty_state()
+        self._update_status_bar()
         self.text_area.focus_set()
 
     def _replace_editor_content(self, updated: str) -> None:
@@ -557,7 +593,7 @@ class AsyaTextEditorApp:
             self.text_area.configure(autoseparators=True)
             self._suppress_modified = False
         self.text_area.mark_set(tk.INSERT, cursor)
-        self.doc_state.is_dirty = True
+        self._sync_dirty_state()
 
     def _transform_text(self, transform_fn) -> None:
         current = self._get_editor_text()
@@ -617,7 +653,9 @@ class AsyaTextEditorApp:
         findings = text_ops.find_suspicious_chars(content)
         self._clear_highlights()
         if not findings:
-            messagebox.showinfo("Şüpheli Karakterler", "Şüpheli karakter bulunamadı.")
+            messagebox.showinfo(
+                "Şüpheli Karakterler", "Şüpheli karakter bulunamadı.", parent=self.root
+            )
             return
 
         for item in findings[:MAX_HIGHLIGHTED_MATCHES]:
@@ -638,6 +676,7 @@ class AsyaTextEditorApp:
         messagebox.showwarning(
             "Şüpheli Karakterler",
             f"{len(findings)} şüpheli karakter bulundu ve vurgulandı:\n\n" + "\n".join(lines),
+            parent=self.root,
         )
 
     def open_find_dialog(self, show_replace: bool) -> None:

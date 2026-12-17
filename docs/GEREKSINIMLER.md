@@ -56,7 +56,7 @@ Bu belge, **Grup 10** tarafından geliştirilen **AsyaTextEditör** uygulamasın
 
 ## 3. Test İzlenebilirliği
 
-Çekirdek gereksinimler `tests/` altındaki otomatik birim testleriyle doğrulanır (`python -m unittest discover -s tests -v`). Arayüze bağlı gereksinimler (FR-05, FR-07, FR-17, FR-19, FR-23, FR-24, FR-25) elle test edilir.
+Çekirdek gereksinimler ve arayüz geri alma/yineleme davranışları `tests/` altındaki otomatik testlerle doğrulanır (`python -m unittest discover -s tests -v`). Diğer görsel arayüz gereksinimleri (FR-05, FR-17, FR-19, FR-23, FR-24, FR-25) elle test edilir.
 
 | Gereksinim | Test Dosyası | Kullanılan Teknik |
 |---|---|---|
@@ -64,6 +64,7 @@ Bu belge, **Grup 10** tarafından geliştirilen **AsyaTextEditör** uygulamasın
 | FR-02 | `test_file_manager.py` | Sınır değer analizi (0 bayt, 10 MB − 1, 10 MB, 10 MB + 1) |
 | FR-03, NFR-03 | `test_file_manager.py` | Denklik sınıfları (UTF-8, UTF-8 BOM, bozuk UTF-8, ikili dosya) |
 | FR-06, FR-20 | `test_settings_manager.py` | Denklik sınıfları (eksik/bozuk/yanlış tipli JSON, silinmiş son dosya) |
+| FR-07 | `test_ui_undo.py` | Durum geçişi ve kelime/satır bazlı geri alma/yineleme, kayıt durumu senkronizasyonu |
 | FR-08, FR-09, FR-10 | `test_search_replace.py` | Denklik sınıfları (regex özel karakterleri, Türkçe İ/ı, boş metin), sarma sınırları |
 | FR-11 | `test_text_ops.py` | Sınır değer analizi (0, 1, son satır, son satır + 1, boş metin) |
 | FR-12, FR-13 | `test_text_ops.py` | Denklik sınıfları (Türkçe özel harfler, kesme işaretli kelimeler) |
