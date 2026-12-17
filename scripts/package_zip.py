@@ -23,7 +23,7 @@ REQUIRED_PATHS = [
     "docs/KULLANIM.md",
 ]
 
-EXCLUDED_DIRS = {".git", "__pycache__", ".venv", "venv", "env", ".pytest_cache", ".vscode", ".idea"}
+EXCLUDED_DIRS = {"__pycache__", "venv", "env"}
 EXCLUDED_EXTENSIONS = {".pyc", ".pyo", ".pdf", ".zip"}
 EXCLUDED_FILES = {"settings.json"}
 
@@ -43,9 +43,12 @@ def create_submission_zip(output_path: str) -> int:
     count = 0
     with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for dirpath, dirnames, filenames in os.walk(ROOT_DIR):
-            dirnames[:] = [d for d in sorted(dirnames) if d not in EXCLUDED_DIRS]
+            # Gizli klasörler (.git, .vscode, .idea vb.) pakete alınmaz.
+            dirnames[:] = [
+                d for d in sorted(dirnames) if d not in EXCLUDED_DIRS and not d.startswith(".")
+            ]
             for filename in sorted(filenames):
-                if filename in EXCLUDED_FILES:
+                if filename in EXCLUDED_FILES or filename.startswith("."):
                     continue
                 _, ext = os.path.splitext(filename)
                 if ext.lower() in EXCLUDED_EXTENSIONS:
